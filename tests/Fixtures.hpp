@@ -8,9 +8,14 @@
 #include <fstream>
 #include <cstdio>
 #include <algorithm>
+#include <limits>
+#include <random>
 #include "avltree.hpp"
 #include "set.hpp"
 #include "csrgraph.hpp"
+#include "algorithms/components.hpp"
+#include "algorithms/dijkstra_simple.hpp"
+#include "algorithms/dijkstra_heap.hpp"
 
 
 inline int double_val(int x){ return x * 2; }
@@ -189,7 +194,7 @@ inline std::string show_graph(const CSRGraph<W>& g){
 class CSR_Fixture : public testing::Test{
 protected:
     CSRGraph<int>* empty_graph;
-    CSRGraph<int>* courier;
+    CSRGraph<int>* undirected;
     CSRGraph<int>* directed;
     CSRGraph<int>* isolated;
     CSRGraph<int>* not_built;
@@ -199,13 +204,13 @@ protected:
         empty_graph = new CSRGraph<int>(0, true);
         empty_graph->Build();
 
-        courier = new CSRGraph<int>(5, false);
-        courier->AddEdge(0, 1, 4);
-        courier->AddEdge(1, 2, 1);
-        courier->AddEdge(0, 3, 2);
-        courier->AddEdge(3, 4, 3);
-        courier->AddEdge(2, 4, 5);
-        courier->Build();
+        undirected = new CSRGraph<int>(5, false);
+        undirected->AddEdge(0, 1, 4);
+        undirected->AddEdge(1, 2, 1);
+        undirected->AddEdge(0, 3, 2);
+        undirected->AddEdge(3, 4, 3);
+        undirected->AddEdge(2, 4, 5);
+        undirected->Build();
 
         directed = new CSRGraph<int>(4, true);
         directed->AddEdge(1, 2, 5);
@@ -228,10 +233,81 @@ protected:
 
     void TearDown() override{
         delete empty_graph;
-        delete courier;
+        delete undirected;
         delete directed;
         delete isolated;
         delete not_built;
         delete graph_double;
+    }
+};
+
+template <typename W>
+inline std::vector<W> to_vector(const DynamicArray<W>& arr){
+    std::vector<W> res;
+    for (size_t i = 0; i < arr.GetSize(); ++i){
+        res.push_back(arr.Get(i));
+    }
+    return res;
+}
+
+template <typename W>
+inline std::string show_array(const DynamicArray<W>& arr){
+    std::string res = "[";
+    for (size_t i = 0; i < arr.GetSize(); ++i){
+        if (arr.Get(i) == std::numeric_limits<W>::max()){
+            res += " inf";
+        }
+        else{
+            res += " " + std::to_string(arr.Get(i));
+        }
+    }
+    res += " ]\n";
+    return res;
+}
+
+inline CSRGraph<long long> random_graph(int seed, int n, int m, bool directed){
+    std::mt19937 rng(seed);
+    CSRGraph<long long> g(n, directed);
+    for (int k = 0; k < m; ++k){
+        g.AddEdge(rng() % n, rng() % n, rng() % 100);
+    }
+    g.Build();
+    return g;
+}
+
+class Algo_Fixture : public CSR_Fixture{
+protected:
+    CSRGraph<int>* split_graph;
+    CSRGraph<int>* negative;
+    CSRGraph<int>* shortcut;
+
+    void SetUp() override{
+        CSR_Fixture::SetUp();
+
+        split_graph = new CSRGraph<int>(7, false);
+        split_graph->AddEdge(0, 1, 4);
+        split_graph->AddEdge(1, 2, 1);
+        split_graph->AddEdge(0, 3, 2);
+        split_graph->AddEdge(3, 4, 3);
+        split_graph->AddEdge(2, 4, 5);
+        split_graph->AddEdge(5, 5, 1);
+        split_graph->Build();
+
+        negative = new CSRGraph<int>(2, false);
+        negative->AddEdge(0, 1, -1);
+        negative->Build();
+
+        shortcut = new CSRGraph<int>(3, false);
+        shortcut->AddEdge(0, 1, 10);
+        shortcut->AddEdge(0, 2, 1);
+        shortcut->AddEdge(2, 1, 1);
+        shortcut->Build();
+    }
+
+    void TearDown() override{
+        delete split_graph;
+        delete negative;
+        delete shortcut;
+        CSR_Fixture::TearDown();
     }
 };

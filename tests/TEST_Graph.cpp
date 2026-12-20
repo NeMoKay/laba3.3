@@ -3,10 +3,10 @@
 using Neighbors = std::vector<std::pair<int, int>>;
 
 TEST_F(CSR_Fixture, constructor_and_counts){
-    EXPECT_EQ(courier->VertexCount(), 5) << "Ожидалось 5 вершин. По факту : " << courier->VertexCount();
-    EXPECT_EQ(courier->EdgeCount(), 5) << "В неориентированном графе дорога должна считаться один раз. Ожидалось 5. По факту : " << courier->EdgeCount();
-    EXPECT_FALSE(courier->IsDirected()) << "Граф курьера должен быть неориентированным";
-    EXPECT_TRUE(courier->IsBuilt()) << "После Build() граф должен быть собран";
+    EXPECT_EQ(undirected->VertexCount(), 5) << "Ожидалось 5 вершин. По факту : " << undirected->VertexCount();
+    EXPECT_EQ(undirected->EdgeCount(), 5) << "В неориентированном графе ребро должно считаться один раз. Ожидалось 5. По факту : " << undirected->EdgeCount();
+    EXPECT_FALSE(undirected->IsDirected()) << "Граф должен быть неориентированным";
+    EXPECT_TRUE(undirected->IsBuilt()) << "После Build() граф должен быть собран";
 
     EXPECT_EQ(directed->VertexCount(), 4) << "Ожидалось 4 вершины. По факту : " << directed->VertexCount();
     EXPECT_EQ(directed->EdgeCount(), 4) << "Ожидалось 4 ребра. По факту : " << directed->EdgeCount();
@@ -18,27 +18,27 @@ TEST_F(CSR_Fixture, constructor_and_counts){
     EXPECT_FALSE(not_built->IsBuilt()) << "До Build() граф не должен считаться собранным";
 
     if (testing::Test::HasFailure()){
-        std::cout << "\n---Граф курьера---\n" << show_graph(*courier);
+        std::cout << "\n---Неориентированный граф---\n" << show_graph(*undirected);
         std::cout << "\n---Ориентированный граф---\n" << show_graph(*directed);
         std::cout << "\n---Пустой граф---\n" << show_graph(*empty_graph);
     }
 }
 
-class CSRCourierNeighborsParamTest : public CSR_Fixture,
+class CSRUndirectedNeighborsParamTest : public CSR_Fixture,
                                      public testing::WithParamInterface<std::tuple<int, Neighbors>>{};
 
-TEST_P(CSRCourierNeighborsParamTest, courier_neighbors_and_degree){
+TEST_P(CSRUndirectedNeighborsParamTest, undirected_neighbors_and_degree){
     auto [v, expected] = GetParam();
 
-    EXPECT_EQ(courier->Degree(v), (int)expected.size()) << "Для вершины " << v << " ожидалась степень " << expected.size() << ". По факту : " << courier->Degree(v);
-    EXPECT_EQ(neighbors_of(*courier, v), expected) << "Неверные соседи или веса у вершины " << v;
+    EXPECT_EQ(undirected->Degree(v), (int)expected.size()) << "Для вершины " << v << " ожидалась степень " << expected.size() << ". По факту : " << undirected->Degree(v);
+    EXPECT_EQ(neighbors_of(*undirected, v), expected) << "Неверные соседи или веса у вершины " << v;
 
     if (testing::Test::HasFailure()){
-        std::cout << "\n---Граф курьера---\n" << show_graph(*courier);
+        std::cout << "\n---Неориентированный граф---\n" << show_graph(*undirected);
     }
 }
 
-INSTANTIATE_TEST_SUITE_P(CourierNeighbors, CSRCourierNeighborsParamTest, testing::Values(
+INSTANTIATE_TEST_SUITE_P(UndirectedNeighbors, CSRUndirectedNeighborsParamTest, testing::Values(
     std::make_tuple(0, Neighbors{{1, 4}, {3, 2}}),
     std::make_tuple(1, Neighbors{{0, 4}, {2, 1}}),
     std::make_tuple(2, Neighbors{{1, 1}, {4, 5}}),
@@ -79,14 +79,14 @@ TEST_F(CSR_Fixture, directed_edge_only_one_way){
 }
 
 TEST_F(CSR_Fixture, undirected_edge_both_ways){
-    Neighbors from_0 = neighbors_of(*courier, 0);
-    Neighbors from_1 = neighbors_of(*courier, 1);
+    Neighbors from_0 = neighbors_of(*undirected, 0);
+    Neighbors from_1 = neighbors_of(*undirected, 1);
 
-    EXPECT_NE(std::find(from_0.begin(), from_0.end(), std::make_pair(1, 4)), from_0.end()) << "Должна быть дорога 0 -> 1 весом 4";
-    EXPECT_NE(std::find(from_1.begin(), from_1.end(), std::make_pair(0, 4)), from_1.end()) << "Должна быть обратная дорога 1 -> 0 весом 4";
+    EXPECT_NE(std::find(from_0.begin(), from_0.end(), std::make_pair(1, 4)), from_0.end()) << "Должно быть ребро 0 -> 1 весом 4";
+    EXPECT_NE(std::find(from_1.begin(), from_1.end(), std::make_pair(0, 4)), from_1.end()) << "Должно быть обратное ребро 1 -> 0 весом 4";
 
     if (testing::Test::HasFailure()){
-        std::cout << "\n---Граф курьера---\n" << show_graph(*courier);
+        std::cout << "\n---Неориентированный граф---\n" << show_graph(*undirected);
     }
 }
 
@@ -180,15 +180,15 @@ class CSRInvalidVertexParamTest : public CSR_Fixture,
 TEST_P(CSRInvalidVertexParamTest, invalid_vertex_throws){
     int bad = GetParam();
 
-    EXPECT_THROW(courier->Degree(bad), std::invalid_argument) << "Ожидается std::invalid_argument при Degree(" << bad << ")";
-    EXPECT_THROW(courier->NeighborBegin(bad), std::invalid_argument) << "Ожидается std::invalid_argument при NeighborBegin(" << bad << ")";
-    EXPECT_THROW(courier->NeighborEnd(bad), std::invalid_argument) << "Ожидается std::invalid_argument при NeighborEnd(" << bad << ")";
-    EXPECT_THROW(courier->AddEdge(bad, 0, 1), std::invalid_argument) << "Ожидается std::invalid_argument при AddEdge(" << bad << ", 0, 1)";
-    EXPECT_THROW(courier->AddEdge(0, bad, 1), std::invalid_argument) << "Ожидается std::invalid_argument при AddEdge(0, " << bad << ", 1)";
-    EXPECT_EQ(courier->EdgeCount(), 5) << "Неудачный AddEdge не должен добавлять рёбра. По факту : " << courier->EdgeCount();
+    EXPECT_THROW(undirected->Degree(bad), std::invalid_argument) << "Ожидается std::invalid_argument при Degree(" << bad << ")";
+    EXPECT_THROW(undirected->NeighborBegin(bad), std::invalid_argument) << "Ожидается std::invalid_argument при NeighborBegin(" << bad << ")";
+    EXPECT_THROW(undirected->NeighborEnd(bad), std::invalid_argument) << "Ожидается std::invalid_argument при NeighborEnd(" << bad << ")";
+    EXPECT_THROW(undirected->AddEdge(bad, 0, 1), std::invalid_argument) << "Ожидается std::invalid_argument при AddEdge(" << bad << ", 0, 1)";
+    EXPECT_THROW(undirected->AddEdge(0, bad, 1), std::invalid_argument) << "Ожидается std::invalid_argument при AddEdge(0, " << bad << ", 1)";
+    EXPECT_EQ(undirected->EdgeCount(), 5) << "Неудачный AddEdge не должен добавлять рёбра. По факту : " << undirected->EdgeCount();
 
     if (testing::Test::HasFailure()){
-        std::cout << "\n---Граф курьера при проверке вершины " << bad << "---\n" << show_graph(*courier);
+        std::cout << "\n---Неориентированный граф при проверке вершины " << bad << "---\n" << show_graph(*undirected);
     }
 }
 
@@ -200,11 +200,11 @@ class CSRInvalidEdgeIndexParamTest : public CSR_Fixture,
 TEST_P(CSRInvalidEdgeIndexParamTest, invalid_edge_index_throws){
     int bad = GetParam();
 
-    EXPECT_THROW(courier->Target(bad), std::invalid_argument) << "Ожидается std::invalid_argument при Target(" << bad << ")";
-    EXPECT_THROW(courier->Weight(bad), std::invalid_argument) << "Ожидается std::invalid_argument при Weight(" << bad << ")";
+    EXPECT_THROW(undirected->Target(bad), std::invalid_argument) << "Ожидается std::invalid_argument при Target(" << bad << ")";
+    EXPECT_THROW(undirected->Weight(bad), std::invalid_argument) << "Ожидается std::invalid_argument при Weight(" << bad << ")";
 
     if (testing::Test::HasFailure()){
-        std::cout << "\n---Граф курьера при проверке индекса " << bad << "---\n" << show_graph(*courier);
+        std::cout << "\n---Неориентированный граф при проверке индекса " << bad << "---\n" << show_graph(*undirected);
     }
 }
 

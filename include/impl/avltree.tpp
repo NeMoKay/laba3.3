@@ -1,3 +1,6 @@
+#pragma once
+#include "avltree.hpp"
+
 template <typename Key, typename Value>
 AVLTree<Key, Value>::Node::Node(const Key& k, const Value& v){
     key = k;

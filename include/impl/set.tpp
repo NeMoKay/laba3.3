@@ -1,3 +1,6 @@
+#pragma once
+#include "set.hpp"
+
 template <typename T>
 void Set<T>::insert(const T& item){
     tree.insert(item);
