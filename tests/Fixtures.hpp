@@ -7,8 +7,10 @@
 #include <cmath>
 #include <fstream>
 #include <cstdio>
+#include <algorithm>
 #include "avltree.hpp"
 #include "set.hpp"
+#include "csrgraph.hpp"
 
 
 inline int double_val(int x){ return x * 2; }
@@ -153,5 +155,83 @@ protected:
         delete set_B;
         delete set_C;
         delete set_str;
+    }
+};
+
+template <typename W>
+inline std::vector<std::pair<int, W>> neighbors_of(const CSRGraph<W>& g, int v){
+    std::vector<std::pair<int, W>> res;
+    for (int i = g.NeighborBegin(v); i < g.NeighborEnd(v); ++i){
+        res.push_back({g.Target(i), g.Weight(i)});
+    }
+    return res;
+}
+
+template <typename W>
+inline std::string show_graph(const CSRGraph<W>& g){
+    std::string res = "[V=" + std::to_string(g.VertexCount()) + " E=" + std::to_string(g.EdgeCount());
+    res += g.IsDirected() ? " ориентированный" : " неориентированный";
+    if (!g.IsBuilt()){
+        return res + " | не собран]\n";
+    }
+    res += " |";
+    for (int v = 0; v < g.VertexCount(); ++v){
+        res += " " + std::to_string(v) + ":";
+        for (int i = g.NeighborBegin(v); i < g.NeighborEnd(v); ++i){
+            res += " " + std::to_string(g.Target(i)) + "/" + std::to_string(g.Weight(i));
+        }
+        res += ";";
+    }
+    res += "]\n";
+    return res;
+}
+
+class CSR_Fixture : public testing::Test{
+protected:
+    CSRGraph<int>* empty_graph;
+    CSRGraph<int>* courier;
+    CSRGraph<int>* directed;
+    CSRGraph<int>* isolated;
+    CSRGraph<int>* not_built;
+    CSRGraph<double>* graph_double;
+
+    void SetUp() override{
+        empty_graph = new CSRGraph<int>(0, true);
+        empty_graph->Build();
+
+        courier = new CSRGraph<int>(5, false);
+        courier->AddEdge(0, 1, 4);
+        courier->AddEdge(1, 2, 1);
+        courier->AddEdge(0, 3, 2);
+        courier->AddEdge(3, 4, 3);
+        courier->AddEdge(2, 4, 5);
+        courier->Build();
+
+        directed = new CSRGraph<int>(4, true);
+        directed->AddEdge(1, 2, 5);
+        directed->AddEdge(0, 1, 4);
+        directed->AddEdge(1, 3, 7);
+        directed->AddEdge(3, 0, 2);
+        directed->Build();
+
+        isolated = new CSRGraph<int>(3, false);
+        isolated->Build();
+
+        not_built = new CSRGraph<int>(3, true);
+        not_built->AddEdge(0, 1, 1);
+
+        graph_double = new CSRGraph<double>(3, false);
+        graph_double->AddEdge(0, 1, 2.5);
+        graph_double->AddEdge(1, 2, 0.5);
+        graph_double->Build();
+    }
+
+    void TearDown() override{
+        delete empty_graph;
+        delete courier;
+        delete directed;
+        delete isolated;
+        delete not_built;
+        delete graph_double;
     }
 };

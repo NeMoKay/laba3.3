@@ -17,7 +17,6 @@ private:
     bool built = false;
 
     DynamicArray<Edge> edges;
-    int edge_count = 0;
 
     DynamicArray<int> offsets;
     DynamicArray<int> targets;

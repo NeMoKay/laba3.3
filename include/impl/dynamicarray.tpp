@@ -1,3 +1,6 @@
+#pragma once
+#include "dynamicarray.hpp"
+
 template <typename T >
 DynamicArray<T>::DynamicArray() : data(nullptr), size(0) {}
 
