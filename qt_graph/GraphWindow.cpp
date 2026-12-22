@@ -9,6 +9,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
@@ -16,8 +17,12 @@
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QSignalBlocker>
+#include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QTableWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -25,6 +30,7 @@
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <queue>
 #include <random>
 
 #include "algorithms/components.hpp"
@@ -37,6 +43,13 @@ const int INF = std::numeric_limits<int>::max();
 const int MAX_DRAW_VERTICES = 60;
 const int MAX_PRINT_LINES = 200;
 const double VERTEX_RADIUS = 14.0;
+const int MAX_NAME_LENGTH = 20;
+
+const QColor CURRENT_COLOR(239, 159, 39);
+const QColor CHECKED_COLOR(55, 138, 221);
+const QColor DONE_COLOR(93, 202, 165);
+const QColor WAITING_COLOR(250, 212, 130);
+const QColor DARK_TEXT(30, 30, 30);
 
 std::vector<Edge> connected_graph(int n, int extra, int max_weight, int seed){
     std::mt19937 rng(seed);
@@ -87,6 +100,19 @@ QString dist_text(int d){
     return QString::number(d);
 }
 
+QString cell_text(int d){
+    if (d == INF){
+        return "∞";
+    }
+    return QString::number(d);
+}
+
+void check_weight(int weight){
+    if (weight < 0){
+        throw std::invalid_argument("Отрицательный вес ребра");
+    }
+}
+
 QColor component_color(int c){
     static const QColor colors[] = {
         QColor(93, 202, 165), QColor(127, 119, 221), QColor(240, 153, 123),
@@ -120,18 +146,42 @@ void GraphView::set_path(const std::vector<int>& p){
     update();
 }
 
+void GraphView::set_names(const std::vector<QString>& vertex_names){
+    names = vertex_names;
+    QFont bold = font();
+    bold.setBold(true);
+    name_width = 0;
+    for (const QString& name : names){
+        name_width = std::max(name_width, (double)QFontMetrics(bold).horizontalAdvance(name));
+    }
+    update();
+}
+
+void GraphView::set_step(const std::vector<VertexState>& vertex_states, int current_vertex, int checked_vertex, bool relax_edge){
+    states = vertex_states;
+    current = current_vertex;
+    checked = checked_vertex;
+    relax = relax_edge;
+    update();
+}
+
 void GraphView::clear_result(){
     component.clear();
     path.clear();
+    states.clear();
+    current = -1;
+    checked = -1;
+    relax = false;
     update();
 }
 
 QPointF GraphView::position(int v) const{
     double cx = width() / 2.0;
     double cy = height() / 2.0;
-    double radius = std::min(width(), height()) / 2.0 - 40.0;
+    double radius_x = width() / 2.0 - 50.0 - name_width;
+    double radius_y = height() / 2.0 - 50.0;
     double angle = 2.0 * M_PI * v / vertex_count - M_PI / 2.0;
-    return QPointF(cx + radius * std::cos(angle), cy + radius * std::sin(angle));
+    return QPointF(cx + radius_x * std::cos(angle), cy + radius_y * std::sin(angle));
 }
 
 bool GraphView::on_path(int from, int to) const{
@@ -144,6 +194,79 @@ bool GraphView::on_path(int from, int to) const{
         }
     }
     return false;
+}
+
+bool GraphView::on_step(int from, int to) const{
+    if (!relax){
+        return false;
+    }
+    if (from == current && to == checked){
+        return true;
+    }
+    return !directed && from == checked && to == current;
+}
+
+bool GraphView::moves(int from, int to) const{
+    if (relax && component.empty() && from == current && to == checked){
+        return true;
+    }
+    for (size_t i = 0; i + 1 < path.size(); ++i){
+        if (path[i] == from && path[i + 1] == to){
+            return true;
+        }
+    }
+    return false;
+}
+
+void GraphView::draw_arrow(QPainter& p, const QPointF& tip, const QPointF& direction, double size) const{
+    QPointF normal(-direction.y(), direction.x());
+    QPointF base = tip - direction * size;
+    QPolygonF arrow;
+    arrow << tip << base + normal * (size / 2.0) << base - normal * (size / 2.0);
+    p.drawPolygon(arrow);
+}
+
+QColor GraphView::vertex_color(int v) const{
+    if (v < (int)component.size() && component[v] != -1){
+        return component_color(component[v]);
+    }
+    if (v < (int)states.size() && states[v] == VertexState::Done){
+        return DONE_COLOR;
+    }
+    if (v < (int)states.size() && states[v] == VertexState::Waiting){
+        return WAITING_COLOR;
+    }
+    return QColor();
+}
+
+void GraphView::draw_name(QPainter& p, int v) const{
+    if (v >= (int)names.size() || names[v].isEmpty()){
+        return;
+    }
+    QPointF c = position(v);
+    double dx = c.x() - width() / 2.0;
+    double dy = c.y() - height() / 2.0;
+    double gap = VERTEX_RADIUS + 6.0;
+    for (const Edge& r : edges){
+        if (r.from == v && r.to == v){
+            gap = VERTEX_RADIUS + 36.0;
+        }
+    }
+    double text_width = p.fontMetrics().horizontalAdvance(names[v]) + 4.0;
+    double text_height = p.fontMetrics().height();
+    QRectF box(c.x() - text_width / 2.0, c.y() - text_height / 2.0, text_width, text_height);
+    if (std::abs(dx) < std::abs(dy) * 0.3){
+        box.moveTop(dy < 0 ? c.y() - gap - text_height : c.y() + gap);
+    }
+    else if (dx < 0){
+        box.moveLeft(c.x() - gap - text_width);
+    }
+    else{
+        box.moveLeft(c.x() + gap);
+    }
+    box.moveLeft(std::max(2.0, std::min(box.left(), width() - text_width - 2.0)));
+    p.setPen(palette().text().color());
+    p.drawText(box, Qt::AlignCenter, names[v]);
 }
 
 void GraphView::paintEvent(QPaintEvent*){
@@ -165,11 +288,11 @@ void GraphView::paintEvent(QPaintEvent*){
     bool show_weights = vertex_count <= 30 && edges.size() <= 120;
     QColor edge_color = palette().text().color();
     edge_color.setAlpha(110);
-    QColor path_color(239, 159, 39);
 
     for (const Edge& r : edges){
-        bool highlighted = on_path(r.from, r.to);
-        QPen pen(highlighted ? path_color : edge_color, highlighted ? 3.5 : 1.2);
+        bool highlighted = on_path(r.from, r.to) || on_step(r.from, r.to);
+        QColor highlight = on_step(r.from, r.to) ? CHECKED_COLOR : CURRENT_COLOR;
+        QPen pen(highlighted ? highlight : edge_color, highlighted ? 3.5 : 1.2);
         p.setPen(pen);
         p.setBrush(Qt::NoBrush);
 
@@ -183,7 +306,7 @@ void GraphView::paintEvent(QPaintEvent*){
             QPointF center = a + out_unit * (VERTEX_RADIUS + 8.0);
             p.drawEllipse(center, 10.0, 10.0);
             if (show_weights){
-                p.setPen(highlighted ? path_color : palette().text().color());
+                p.setPen(highlighted ? highlight : palette().text().color());
                 p.drawText(center + out_unit * 18.0 - QPointF(4, -4), QString::number(r.weight));
             }
             continue;
@@ -197,21 +320,28 @@ void GraphView::paintEvent(QPaintEvent*){
         QPointF unit = d / len;
         QPointF start = a + unit * VERTEX_RADIUS;
         QPointF end = b - unit * VERTEX_RADIUS;
-        p.drawLine(start, end);
+        bool forward = moves(r.from, r.to);
+        bool backward = !directed && moves(r.to, r.from);
+        double arrow_size = forward || backward ? 18.0 : 10.0;
+        double gap = forward || backward ? 3.0 : 0.0;
+        QPointF line_start = backward ? start + unit * arrow_size : start;
+        QPointF line_end = forward ? end - unit * arrow_size : end;
+        p.drawLine(line_start, line_end);
 
-        if (directed){
-            QPointF normal(-unit.y(), unit.x());
-            QPolygonF arrow;
-            arrow << end << end - unit * 10.0 + normal * 5.0 << end - unit * 10.0 - normal * 5.0;
-            p.setBrush(pen.color());
-            p.drawPolygon(arrow);
+        p.setPen(QPen(pen.color(), 1.0));
+        p.setBrush(pen.color());
+        if (directed || forward){
+            draw_arrow(p, end - unit * gap, unit, arrow_size);
+        }
+        if (backward){
+            draw_arrow(p, start + unit * gap, -unit, arrow_size);
         }
 
         if (show_weights){
-            QPointF mid = (start + end) / 2.0;
+            QPointF label = start + (end - start) * 0.4;
             QPointF normal(-unit.y(), unit.x());
-            p.setPen(highlighted ? path_color : palette().text().color());
-            p.drawText(mid + normal * 9.0 - QPointF(6, -4), QString::number(r.weight));
+            p.setPen(highlighted ? highlight : palette().text().color());
+            p.drawText(label + normal * 9.0 - QPointF(6, -4), QString::number(r.weight));
         }
     }
 
@@ -221,16 +351,21 @@ void GraphView::paintEvent(QPaintEvent*){
 
     for (int v = 0; v < vertex_count; ++v){
         QPointF c = position(v);
-        QColor fill = palette().button().color();
-        if (v < (int)component.size()){
-            fill = component_color(component[v]);
+        QColor fill = vertex_color(v);
+        bool colored = fill.isValid();
+        QPen border(palette().text().color(), 1.0);
+        if (v == current || std::find(path.begin(), path.end(), v) != path.end()){
+            border = QPen(CURRENT_COLOR, 4.0);
         }
-        bool in_path = std::find(path.begin(), path.end(), v) != path.end();
-        p.setPen(QPen(in_path ? path_color : palette().text().color(), in_path ? 3.0 : 1.0));
-        p.setBrush(fill);
+        if (v == checked){
+            border = QPen(CHECKED_COLOR, 4.0);
+        }
+        p.setPen(border);
+        p.setBrush(colored ? fill : palette().button().color());
         p.drawEllipse(c, VERTEX_RADIUS, VERTEX_RADIUS);
-        p.setPen(v < (int)component.size() ? QColor(30, 30, 30) : palette().text().color());
+        p.setPen(colored ? DARK_TEXT : palette().text().color());
         p.drawText(QRectF(c.x() - VERTEX_RADIUS, c.y() - VERTEX_RADIUS, 2 * VERTEX_RADIUS, 2 * VERTEX_RADIUS), Qt::AlignCenter, QString::number(v));
+        draw_name(p, v);
     }
 }
 
@@ -252,9 +387,15 @@ void GraphWindow::build_ui(){
     output->setFont(mono);
     output->setMaximumBlockCount(20000);
 
+    auto* center = new QWidget;
+    auto* center_layout = new QVBoxLayout(center);
+    center_layout->setContentsMargins(0, 0, 0, 0);
+    center_layout->addWidget(view, 1);
+    center_layout->addWidget(build_step_panel());
+
     auto* panes = new QSplitter(Qt::Horizontal);
     panes->addWidget(build_graph_panel());
-    panes->addWidget(view);
+    panes->addWidget(center);
     panes->addWidget(build_algorithm_panel());
     panes->setStretchFactor(1, 1);
     panes->setSizes({280, 700, 300});
@@ -397,6 +538,12 @@ QWidget* GraphWindow::build_algorithm_panel(){
     });
     algo_form->addRow(run_button);
 
+    auto* steps_button = new QPushButton("По шагам");
+    connect(steps_button, &QPushButton::clicked, this, [this]{
+        start_steps();
+    });
+    algo_form->addRow(steps_button);
+
     time_label = new QLabel("Время: —");
     algo_form->addRow(time_label);
     layout->addWidget(algo_group);
@@ -436,14 +583,118 @@ QWidget* GraphWindow::build_algorithm_panel(){
     compare_form->addRow(plot_button);
     layout->addWidget(compare_group);
 
+    auto* name_group = new QGroupBox("Данные вершины");
+    auto* name_form = new QFormLayout(name_group);
+
+    name_vertex = new QSpinBox;
+    connect(name_vertex, &QSpinBox::valueChanged, this, [this](int v){
+        if (v < (int)names.size()){
+            name_text->setText(names[v]);
+        }
+    });
+    name_form->addRow("Вершина:", name_vertex);
+
+    name_text = new QLineEdit;
+    name_text->setMaxLength(MAX_NAME_LENGTH);
+    connect(name_text, &QLineEdit::returnPressed, this, [this]{
+        set_name();
+    });
+    name_form->addRow("Данные:", name_text);
+
+    auto* name_button = new QPushButton("Записать");
+    connect(name_button, &QPushButton::clicked, this, [this]{
+        set_name();
+    });
+    name_form->addRow(name_button);
+    layout->addWidget(name_group);
+
     layout->addStretch(1);
     return panel;
+}
+
+QWidget* GraphWindow::build_step_panel(){
+    step_panel = new QWidget;
+    auto* layout = new QVBoxLayout(step_panel);
+    layout->setContentsMargins(0, 4, 0, 0);
+
+    auto* bar = new QHBoxLayout;
+
+    auto* back_button = new QPushButton("◀");
+    back_button->setToolTip("Шаг назад");
+    connect(back_button, &QPushButton::clicked, this, [this]{
+        step_slider->setValue(step_slider->value() - 1);
+    });
+    bar->addWidget(back_button);
+
+    step_play = new QPushButton("Авто");
+    connect(step_play, &QPushButton::clicked, this, [this]{
+        toggle_play();
+    });
+    bar->addWidget(step_play);
+
+    auto* next_button = new QPushButton("▶");
+    next_button->setToolTip("Шаг вперёд");
+    connect(next_button, &QPushButton::clicked, this, [this]{
+        step_slider->setValue(step_slider->value() + 1);
+    });
+    bar->addWidget(next_button);
+
+    step_slider = new QSlider(Qt::Horizontal);
+    connect(step_slider, &QSlider::valueChanged, this, [this](int index){
+        show_step(index);
+    });
+    bar->addWidget(step_slider, 1);
+
+    step_delay = new QSpinBox;
+    step_delay->setRange(20, 3000);
+    step_delay->setSingleStep(100);
+    step_delay->setValue(400);
+    step_delay->setSuffix(" мс");
+    step_delay->setToolTip("Пауза между шагами");
+    connect(step_delay, &QSpinBox::valueChanged, this, [this](int delay){
+        step_timer->setInterval(delay);
+    });
+    bar->addWidget(step_delay);
+
+    auto* close_button = new QPushButton("Закрыть");
+    connect(close_button, &QPushButton::clicked, this, [this]{
+        close_steps();
+    });
+    bar->addWidget(close_button);
+    layout->addLayout(bar);
+
+    step_label = new QLabel;
+    layout->addWidget(step_label);
+
+    step_table = new QTableWidget;
+    step_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    step_table->setSelectionMode(QAbstractItemView::NoSelection);
+    step_table->setFocusPolicy(Qt::NoFocus);
+    step_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    step_table->horizontalHeader()->setMinimumSectionSize(34);
+    step_table->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+    step_table->verticalHeader()->setDefaultSectionSize(24);
+    layout->addWidget(step_table);
+
+    step_timer = new QTimer(this);
+    step_timer->setInterval(step_delay->value());
+    connect(step_timer, &QTimer::timeout, this, [this]{
+        if (step_slider->value() == step_slider->maximum()){
+            toggle_play();
+            return;
+        }
+        step_slider->setValue(step_slider->value() + 1);
+    });
+
+    step_panel->hide();
+    return step_panel;
 }
 
 void GraphWindow::generate_graph(){
     vertex_count = gen_vertices->value();
     directed = directed_box->isChecked();
     edges = connected_graph(vertex_count, gen_extra->value(), gen_max_weight->value(), gen_seed->value());
+    names.assign(vertex_count, QString());
     rebuild();
     print("Сгенерирован граф: " + QString::number(vertex_count) + " вершин, " + QString::number(edges.size()) + " рёбер, seed " + QString::number(gen_seed->value()) + ".");
 }
@@ -452,6 +703,7 @@ void GraphWindow::new_empty_graph(){
     vertex_count = new_vertices->value();
     directed = directed_box->isChecked();
     edges.clear();
+    names.assign(vertex_count, QString());
     rebuild();
     print("Создан пустой граф на " + QString::number(vertex_count) + " вершин. Добавьте рёбра.");
 }
@@ -465,7 +717,7 @@ void GraphWindow::add_edge(){
     edges.push_back(r);
     rebuild();
     QString arrow = directed ? " → " : " — ";
-    print("Добавлено ребро " + QString::number(r.from) + arrow + QString::number(r.to) + ", вес " + QString::number(r.weight) + ".");
+    print("Добавлено ребро " + vertex_text(r.from) + arrow + vertex_text(r.to) + ", вес " + QString::number(r.weight) + ".");
     if (r.weight < 0){
         print("Внимание: отрицательный вес. Дейкстра на таком графе выдаст ошибку.");
     }
@@ -481,7 +733,33 @@ void GraphWindow::remove_last_edge(){
     print("Последнее ребро удалено.");
 }
 
+void GraphWindow::set_name(){
+    if (vertex_count == 0){
+        print_error("в графе нет вершин.");
+        return;
+    }
+    int v = name_vertex->value();
+    names[v] = name_text->text().trimmed();
+    view->set_names(names);
+    if (!steps.empty()){
+        show_step(step_slider->value());
+    }
+    if (v + 1 < vertex_count){
+        name_vertex->setValue(v + 1);
+        name_text->setFocus();
+        name_text->selectAll();
+    }
+}
+
+QString GraphWindow::vertex_text(int v) const{
+    if (names[v].isEmpty()){
+        return QString::number(v);
+    }
+    return QString::number(v) + " (" + names[v] + ")";
+}
+
 void GraphWindow::rebuild(){
+    close_steps();
     graph = make_graph(vertex_count, directed, edges);
 
     int last = std::max(0, vertex_count - 1);
@@ -490,8 +768,11 @@ void GraphWindow::rebuild(){
     source->setRange(0, last);
     target->setRange(0, last);
     target->setValue(last);
+    name_vertex->setRange(0, last);
+    name_text->setText(vertex_count > 0 ? names[name_vertex->value()] : QString());
 
     view->set_graph(vertex_count, directed, edges);
+    view->set_names(names);
     time_label->setText("Время: —");
 
     QString kind = directed ? "ориентированный" : "неориентированный";
@@ -499,7 +780,7 @@ void GraphWindow::rebuild(){
 }
 
 void GraphWindow::run_algorithm(){
-    view->clear_result();
+    close_steps();
     try{
         int index = algorithm->currentIndex();
         if (index == 0){
@@ -540,7 +821,7 @@ void GraphWindow::run_components(){
     for (int c = 0; c < count && lines < MAX_PRINT_LINES; ++c){
         QString line = "Компонента " + QString::number(c) + " (" + QString::number(groups[c].size()) + " вершин):";
         for (size_t i = 0; i < groups[c].size() && i < 40; ++i){
-            line += " " + QString::number(groups[c][i]);
+            line += " " + vertex_text(groups[c][i]);
         }
         if (groups[c].size() > 40){
             line += " ...";
@@ -574,7 +855,7 @@ void GraphWindow::run_dijkstra(bool with_heap){
     QString name = with_heap ? "Дейкстра с кучей" : "Дейкстра простая";
     time_label->setText("Время: " + ms_text(ms));
     print("");
-    print("--- " + name + " от вершины " + QString::number(s) + " ---");
+    print("--- " + name + " от вершины " + vertex_text(s) + " ---");
     print("Время: " + ms_text(ms));
 
     int reachable = 0;
@@ -583,7 +864,7 @@ void GraphWindow::run_dijkstra(bool with_heap){
             reachable++;
         }
         if (v < MAX_PRINT_LINES){
-            print("  до " + QString::number(v) + ": " + dist_text(dist.Get(v)));
+            print("  до " + vertex_text(v) + ": " + dist_text(dist.Get(v)));
         }
     }
     if (vertex_count > MAX_PRINT_LINES){
@@ -592,13 +873,13 @@ void GraphWindow::run_dijkstra(bool with_heap){
     print("Достижимо вершин: " + QString::number(reachable) + " из " + QString::number(vertex_count));
 
     if (dist.Get(t) == INF){
-        print("До вершины " + QString::number(t) + " пути нет.");
+        print("До вершины " + vertex_text(t) + " пути нет.");
         return;
     }
     std::vector<int> path = restore_path(dist, s, t);
     QString line = "Кратчайший путь:";
     for (size_t i = 0; i < path.size(); ++i){
-        line += (i == 0 ? " " : " → ") + QString::number(path[i]);
+        line += (i == 0 ? " " : " → ") + vertex_text(path[i]);
     }
     line += ", длина " + QString::number(dist.Get(t));
     print(line);
@@ -634,6 +915,358 @@ std::vector<int> GraphWindow::restore_path(const DynamicArray<int>& dist, int fr
     }
     std::reverse(path.begin(), path.end());
     return path;
+}
+
+void GraphWindow::start_steps(){
+    close_steps();
+    if (vertex_count == 0){
+        print_error("граф пуст.");
+        return;
+    }
+    if (vertex_count > MAX_DRAW_VERTICES){
+        print_error("по шагам можно смотреть графы до " + QString::number(MAX_DRAW_VERTICES) + " вершин.");
+        return;
+    }
+    step_algorithm = algorithm->currentIndex();
+    if (step_algorithm == 0 && directed){
+        print_error("компоненты связности ищутся только в неориентированном графе.");
+        return;
+    }
+
+    try{
+        if (step_algorithm == 0){
+            record_components();
+        }
+        else if (step_algorithm == 1){
+            record_simple(source->value());
+        }
+        else{
+            record_heap(source->value());
+        }
+    }
+    catch (const std::exception& e){
+        steps.clear();
+        print_error(e.what());
+        return;
+    }
+
+    {
+        QSignalBlocker blocker(step_slider);
+        step_slider->setRange(0, (int)steps.size() - 1);
+        step_slider->setValue(0);
+    }
+    show_step(0);
+    step_panel->show();
+}
+
+void GraphWindow::record_components(){
+    Step step;
+    step.values.assign(vertex_count, -1);
+    steps.push_back(step);
+
+    int current = 0;
+    for (int start = 0; start < vertex_count; ++start){
+        if (step.values[start] != -1){
+            continue;
+        }
+        step.values[start] = current;
+        step.extra = {start};
+        step.head = 0;
+        step.tail = 1;
+        step.v = -1;
+        step.u = start;
+        step.relax = false;
+        steps.push_back(step);
+
+        while (step.head < step.tail){
+            step.v = step.extra[step.head];
+            step.u = -1;
+            step.relax = false;
+            step.head++;
+            steps.push_back(step);
+
+            for (int i = graph.NeighborBegin(step.v); i < graph.NeighborEnd(step.v); ++i){
+                step.u = graph.Target(i);
+                step.relax = true;
+                if (step.values[step.u] == -1){
+                    step.values[step.u] = current;
+                    step.extra.push_back(step.u);
+                    step.tail++;
+                }
+                steps.push_back(step);
+            }
+        }
+        current++;
+    }
+
+    Step last;
+    last.values = step.values;
+    steps.push_back(last);
+}
+
+void GraphWindow::record_simple(int start){
+    Step step;
+    step.values.assign(vertex_count, INF);
+    step.extra.assign(vertex_count, 0);
+    step.values[start] = 0;
+    steps.push_back(step);
+
+    for (int k = 0; k < vertex_count; ++k){
+        step.v = -1;
+        step.relax = false;
+        for (int i = 0; i < vertex_count; ++i){
+            if (!step.extra[i] && step.values[i] != INF && (step.v == -1 || step.values[i] < step.values[step.v])){
+                step.v = i;
+            }
+            step.u = i;
+            steps.push_back(step);
+        }
+        if (step.v == -1){
+            break;
+        }
+        step.extra[step.v] = 1;
+        step.u = -1;
+        steps.push_back(step);
+
+        for (int i = graph.NeighborBegin(step.v); i < graph.NeighborEnd(step.v); ++i){
+            step.u = graph.Target(i);
+            step.relax = true;
+            check_weight(graph.Weight(i));
+            int d = step.values[step.v] + graph.Weight(i);
+            if (d < step.values[step.u]){
+                step.values[step.u] = d;
+            }
+            steps.push_back(step);
+        }
+    }
+
+    step.v = -1;
+    step.u = -1;
+    step.relax = false;
+    steps.push_back(step);
+}
+
+void GraphWindow::record_heap(int start){
+    struct Item{
+        int dist;
+        int vertex;
+        bool operator<(const Item& other) const{
+            return dist > other.dist;
+        }
+    };
+
+    Step step;
+    step.values.assign(vertex_count, INF);
+    step.values[start] = 0;
+    std::priority_queue<Item> heap;
+    heap.push(Item{0, start});
+
+    auto save = [&]{
+        step.extra.clear();
+        step.extra_dist.clear();
+        std::priority_queue<Item> rest = heap;
+        while (!rest.empty()){
+            step.extra.push_back(rest.top().vertex);
+            step.extra_dist.push_back(rest.top().dist);
+            rest.pop();
+        }
+        steps.push_back(step);
+    };
+    save();
+
+    while (!heap.empty()){
+        Item top = heap.top();
+        heap.pop();
+        step.v = top.vertex;
+        step.d = top.dist;
+        step.u = -1;
+        step.relax = false;
+        save();
+        if (step.d > step.values[step.v]){
+            continue;
+        }
+
+        for (int i = graph.NeighborBegin(step.v); i < graph.NeighborEnd(step.v); ++i){
+            step.u = graph.Target(i);
+            step.relax = true;
+            check_weight(graph.Weight(i));
+            int d = step.d + graph.Weight(i);
+            if (d < step.values[step.u]){
+                step.values[step.u] = d;
+                heap.push(Item{d, step.u});
+            }
+            save();
+        }
+    }
+
+    step.v = -1;
+    step.u = -1;
+    step.relax = false;
+    save();
+}
+
+void GraphWindow::close_steps(){
+    step_timer->stop();
+    step_play->setText("Авто");
+    steps.clear();
+    step_panel->hide();
+    view->clear_result();
+}
+
+void GraphWindow::toggle_play(){
+    if (step_timer->isActive()){
+        step_timer->stop();
+        step_play->setText("Авто");
+        return;
+    }
+    if (step_slider->value() == step_slider->maximum()){
+        step_slider->setValue(0);
+    }
+    step_timer->start();
+    step_play->setText("Пауза");
+}
+
+void GraphWindow::show_step(int index){
+    if (index < 0 || index >= (int)steps.size()){
+        return;
+    }
+    const Step& step = steps[index];
+
+    if (step_algorithm == 0){
+        view->set_components(step.values);
+    }
+    view->set_step(step_states(step), step.v, step.u, step.relax);
+    fill_table(step);
+
+    QString line = "Шаг " + QString::number(index + 1) + " из " + QString::number(steps.size());
+    if (step.v != -1){
+        line += "     v = " + vertex_text(step.v);
+    }
+    if (step.u != -1){
+        line += "     " + QString(step_algorithm == 1 && !step.relax ? "i = " : "u = ") + vertex_text(step.u);
+    }
+    if (step_algorithm == 0){
+        line += "     head = " + QString::number(step.head) + "     tail = " + QString::number(step.tail);
+    }
+    if (step_algorithm == 2 && step.v != -1){
+        line += "     d = " + QString::number(step.d) + "     dist[v] = " + QString::number(step.values[step.v]);
+    }
+    step_label->setText(line);
+}
+
+std::vector<VertexState> GraphWindow::step_states(const Step& step) const{
+    std::vector<VertexState> states(vertex_count, VertexState::None);
+    if (step_algorithm == 0){
+        return states;
+    }
+    for (int v = 0; v < vertex_count; ++v){
+        if (step.values[v] == INF){
+            continue;
+        }
+        bool done = true;
+        if (step_algorithm == 1){
+            done = step.extra[v] == 1;
+        }
+        else{
+            for (size_t i = 0; i < step.extra.size(); ++i){
+                if (step.extra[i] == v && step.extra_dist[i] == step.values[v]){
+                    done = false;
+                }
+            }
+        }
+        states[v] = done ? VertexState::Done : VertexState::Waiting;
+    }
+    return states;
+}
+
+void GraphWindow::fill_table(const Step& step){
+    int columns = std::max(vertex_count, (int)step.extra.size());
+    step_table->clear();
+    step_table->setColumnCount(columns);
+
+    QStringList header;
+    for (int i = 0; i < columns; ++i){
+        header << QString::number(i);
+    }
+    step_table->setHorizontalHeaderLabels(header);
+
+    bool has_names = false;
+    for (const QString& name : names){
+        if (!name.isEmpty()){
+            has_names = true;
+        }
+    }
+    int row = has_names ? 1 : 0;
+    step_table->setRowCount(row + 2);
+    if (has_names){
+        set_row(0, "данные", names);
+    }
+
+    std::vector<QString> values;
+    for (int x : step.values){
+        values.push_back(cell_text(x));
+    }
+    std::vector<QString> extra;
+    for (size_t i = 0; i < step.extra.size(); ++i){
+        if (step_algorithm == 2){
+            extra.push_back("(" + QString::number(step.extra_dist[i]) + ", " + QString::number(step.extra[i]) + ")");
+        }
+        else{
+            extra.push_back(QString::number(step.extra[i]));
+        }
+    }
+
+    const QString value_titles[] = {"component", "dist", "dist"};
+    const QString extra_titles[] = {"queue", "used", "heap"};
+    set_row(row, value_titles[step_algorithm], values);
+    set_row(row + 1, extra_titles[step_algorithm], extra);
+
+    std::vector<VertexState> states = step_states(step);
+    for (int v = 0; v < vertex_count; ++v){
+        if (step_algorithm == 0 && step.values[v] != -1){
+            mark_cell(row, v, component_color(step.values[v]));
+        }
+        if (states[v] == VertexState::Done){
+            mark_cell(row, v, DONE_COLOR);
+        }
+        if (states[v] == VertexState::Waiting){
+            mark_cell(row, v, WAITING_COLOR);
+        }
+    }
+    if (step_algorithm == 0){
+        for (int i = step.head; i < step.tail; ++i){
+            mark_cell(row + 1, i, WAITING_COLOR);
+        }
+    }
+    if (step_algorithm == 2 && !step.extra.empty()){
+        mark_cell(row + 1, 0, WAITING_COLOR);
+    }
+    if (step.v != -1){
+        mark_cell(row, step.v, CURRENT_COLOR);
+    }
+    if (step.u != -1){
+        mark_cell(row, step.u, CHECKED_COLOR);
+        step_table->scrollToItem(step_table->item(row, step.u));
+    }
+
+    int height = step_table->horizontalHeader()->sizeHint().height() + 24 * (row + 2) + 20;
+    step_table->setFixedHeight(height);
+}
+
+void GraphWindow::set_row(int row, const QString& title, const std::vector<QString>& cells){
+    step_table->setVerticalHeaderItem(row, new QTableWidgetItem(title));
+    for (int i = 0; i < step_table->columnCount(); ++i){
+        QString text = i < (int)cells.size() ? cells[i] : QString();
+        auto* item = new QTableWidgetItem(text);
+        item->setTextAlignment(Qt::AlignCenter);
+        step_table->setItem(row, i, item);
+    }
+}
+
+void GraphWindow::mark_cell(int row, int column, const QColor& color){
+    QTableWidgetItem* item = step_table->item(row, column);
+    item->setBackground(color);
+    item->setForeground(DARK_TEXT);
 }
 
 void GraphWindow::compare_on_graph(){
@@ -764,7 +1397,7 @@ void GraphWindow::show_graph(){
 
     QString arrow = directed ? " → " : " — ";
     for (size_t i = 0; i < edges.size() && (int)i < MAX_PRINT_LINES; ++i){
-        print("  " + QString::number(edges[i].from) + arrow + QString::number(edges[i].to) + "  вес " + QString::number(edges[i].weight));
+        print("  " + vertex_text(edges[i].from) + arrow + vertex_text(edges[i].to) + "  вес " + QString::number(edges[i].weight));
     }
     if ((int)edges.size() > MAX_PRINT_LINES){
         print("  ... ещё " + QString::number(edges.size() - MAX_PRINT_LINES) + " рёбер");
