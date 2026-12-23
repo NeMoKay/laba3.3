@@ -12,6 +12,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QIcon>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPlainTextEdit>
@@ -42,7 +43,13 @@ namespace{
 const int INF = std::numeric_limits<int>::max();
 const int MAX_DRAW_VERTICES = 60;
 const int MAX_PRINT_LINES = 200;
-const double VERTEX_RADIUS = 14.0;
+const double SMALL_RADIUS = 14.0;
+const double ICON_SIZE = 46.0;
+const double ICON_GAP = 28.0;
+const double LABEL_TOP = 26.0;
+const double LABEL_BOTTOM = 44.0;
+const int MAX_ICON_VERTICES = 20;
+const int DEVICE_COUNT = 8;
 const int MAX_NAME_LENGTH = 20;
 
 const QColor CURRENT_COLOR(239, 159, 39);
@@ -97,7 +104,7 @@ QString dist_text(int d){
     if (d == INF){
         return "недостижима";
     }
-    return QString::number(d);
+    return QString::number(d) + " мс";
 }
 
 QString cell_text(int d){
@@ -111,6 +118,141 @@ void check_weight(int weight){
     if (weight < 0){
         throw std::invalid_argument("Отрицательный вес ребра");
     }
+}
+
+QString device_title(Device device){
+    static const QString titles[] = {
+        "ПК", "Ноутбук", "Сервер", "Роутер",
+        "Коммутатор", "Телефон", "Принтер", "Камера"
+    };
+    return titles[(int)device];
+}
+
+void draw_block(QPainter& p, const QRectF& rect, double radius, const QColor& color){
+    p.setPen(Qt::NoPen);
+    p.setBrush(color);
+    p.drawRoundedRect(rect, radius, radius);
+}
+
+void draw_dot(QPainter& p, double x, double y, double radius, const QColor& color){
+    p.setPen(Qt::NoPen);
+    p.setBrush(color);
+    p.drawEllipse(QPointF(x, y), radius, radius);
+}
+
+void draw_bar(QPainter& p, const QPointF& from, const QPointF& to, double width, const QColor& color){
+    p.setPen(QPen(color, width, Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(from, to);
+}
+
+void draw_shape(QPainter& p, const QPolygonF& shape, const QColor& color){
+    p.setPen(Qt::NoPen);
+    p.setBrush(color);
+    p.drawPolygon(shape);
+}
+
+void draw_device(QPainter& p, Device device, const QRectF& box, const QColor& body){
+    const QColor dark(26, 31, 39);
+    const QColor paper(228, 232, 238);
+    const QColor shade = body.darker(135);
+
+    p.save();
+    p.translate(box.topLeft());
+    p.scale(box.width() / 48.0, box.height() / 48.0);
+
+    switch (device){
+        case Device::Computer:
+            draw_shape(p, QPolygonF() << QPointF(20, 32) << QPointF(28, 32) << QPointF(30, 41) << QPointF(18, 41), shade);
+            draw_block(p, QRectF(12, 40, 24, 3.5), 1.7, body);
+            draw_block(p, QRectF(3, 5, 42, 29), 3, body);
+            draw_block(p, QRectF(6, 8, 36, 21), 1, dark);
+            draw_dot(p, 24, 31.5, 1, dark);
+            break;
+        case Device::Laptop:
+            draw_block(p, QRectF(8, 8, 32, 24), 2.5, body);
+            draw_block(p, QRectF(11, 11, 26, 18), 1, dark);
+            draw_shape(p, QPolygonF() << QPointF(8, 33) << QPointF(40, 33) << QPointF(46, 40) << QPointF(2, 40), body);
+            draw_shape(p, QPolygonF() << QPointF(11, 34.5) << QPointF(37, 34.5) << QPointF(39, 37) << QPointF(9, 37), dark);
+            draw_block(p, QRectF(2, 39.5, 44, 2.5), 1.2, shade);
+            break;
+        case Device::Server:
+            draw_block(p, QRectF(11, 2, 26, 43), 2.5, body);
+            for (int i = 0; i < 3; ++i){
+                draw_block(p, QRectF(14, 6 + i * 8, 20, 6), 1, dark);
+                draw_bar(p, QPointF(17, 9 + i * 8), QPointF(24, 9 + i * 8), 1.4, shade);
+                draw_dot(p, 30.5, 9 + i * 8, 1.4, body);
+            }
+            for (int i = 0; i < 4; ++i){
+                draw_bar(p, QPointF(17, 32 + i * 3), QPointF(31, 32 + i * 3), 1.3, shade);
+            }
+            break;
+        case Device::Router:
+            draw_bar(p, QPointF(11, 28), QPointF(7, 9), 3.2, shade);
+            draw_bar(p, QPointF(37, 28), QPointF(41, 9), 3.2, shade);
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(body, 2.6, Qt::SolidLine, Qt::RoundCap));
+            p.drawArc(QRectF(14, 11, 20, 20), 45 * 16, 90 * 16);
+            p.drawArc(QRectF(18.5, 16, 11, 11), 45 * 16, 90 * 16);
+            draw_block(p, QRectF(3, 27, 42, 14), 4, body);
+            draw_dot(p, 11, 34, 1.7, dark);
+            draw_dot(p, 17, 34, 1.7, dark);
+            draw_dot(p, 23, 34, 1.7, dark);
+            draw_bar(p, QPointF(31, 34), QPointF(38, 34), 2.2, dark);
+            break;
+        case Device::Switch:
+            draw_block(p, QRectF(1, 15, 46, 19), 2.5, body);
+            draw_block(p, QRectF(1, 31, 46, 3), 1.5, shade);
+            for (int i = 0; i < 6; ++i){
+                draw_block(p, QRectF(5 + i * 5.4, 18, 4.2, 4.6), 0.6, dark);
+                draw_block(p, QRectF(5 + i * 5.4, 24.4, 4.2, 4.6), 0.6, dark);
+            }
+            draw_dot(p, 41.5, 20.3, 1.5, dark);
+            draw_dot(p, 41.5, 26.7, 1.5, dark);
+            break;
+        case Device::Phone:
+            draw_block(p, QRectF(13, 2, 22, 44), 4, body);
+            draw_block(p, QRectF(15.5, 7, 17, 32), 1, dark);
+            draw_bar(p, QPointF(22, 4.6), QPointF(26, 4.6), 1.2, dark);
+            draw_dot(p, 24, 42.4, 1.6, dark);
+            break;
+        case Device::Printer:
+            draw_block(p, QRectF(13, 3, 22, 16), 1, paper);
+            draw_block(p, QRectF(3, 15, 42, 21), 3, body);
+            draw_block(p, QRectF(9, 27, 30, 4), 1.5, dark);
+            draw_dot(p, 39, 20.5, 1.6, dark);
+            draw_block(p, QRectF(12, 29, 24, 16), 1, paper);
+            draw_bar(p, QPointF(16, 35), QPointF(32, 35), 1.5, shade);
+            draw_bar(p, QPointF(16, 39.5), QPointF(27, 39.5), 1.5, shade);
+            break;
+        case Device::Camera:
+            draw_block(p, QRectF(3, 18, 5, 24), 1.5, shade);
+            draw_bar(p, QPointF(8, 33), QPointF(19, 33), 4, shade);
+            draw_bar(p, QPointF(19, 33), QPointF(22, 24), 4, shade);
+            p.translate(26, 17);
+            p.rotate(12);
+            draw_block(p, QRectF(-18, -8, 34, 16), 3, body);
+            draw_block(p, QRectF(-20, -11, 41, 5), 2, shade);
+            draw_block(p, QRectF(11, -5.5, 8, 13), 2, dark);
+            draw_dot(p, 15, 1, 2.2, body);
+            break;
+    }
+    p.restore();
+}
+
+QColor idle_color(const QPalette& palette){
+    if (palette.base().color().lightness() < 128){
+        return QColor(186, 194, 206);
+    }
+    return QColor(112, 122, 138);
+}
+
+QIcon device_icon(Device device, const QColor& color){
+    QPixmap image(96, 96);
+    image.fill(Qt::transparent);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    draw_device(p, device, QRectF(0, 0, 96, 96), color);
+    return QIcon(image);
 }
 
 QColor component_color(int c){
@@ -152,8 +294,13 @@ void GraphView::set_names(const std::vector<QString>& vertex_names){
     bold.setBold(true);
     name_width = 0;
     for (const QString& name : names){
-        name_width = std::max(name_width, (double)QFontMetrics(bold).horizontalAdvance(name));
+        name_width = std::max(name_width, (double)QFontMetrics(bold).horizontalAdvance("00  " + name));
     }
+    update();
+}
+
+void GraphView::set_devices(const std::vector<Device>& vertex_devices){
+    devices = vertex_devices;
     update();
 }
 
@@ -175,11 +322,45 @@ void GraphView::clear_result(){
     update();
 }
 
+bool GraphView::show_icons() const{
+    return vertex_count <= MAX_ICON_VERTICES && (int)devices.size() == vertex_count;
+}
+
+double GraphView::label_width(int v) const{
+    QFont bold = font();
+    bold.setBold(true);
+    return QFontMetrics(bold).horizontalAdvance(label_text(v)) + 6.0;
+}
+
+double GraphView::edge_gap(int v, const QPointF& direction) const{
+    if (!show_icons()){
+        return SMALL_RADIUS;
+    }
+    double dx = std::abs(direction.x());
+    double dy = direction.y();
+    if (dy > 0){
+        double to_bottom = LABEL_BOTTOM / dy;
+        if (dx * to_bottom <= label_width(v) / 2.0){
+            return to_bottom;
+        }
+        double to_side = label_width(v) / 2.0 / dx;
+        if (dy * to_side >= LABEL_TOP){
+            return to_side;
+        }
+    }
+    return ICON_GAP;
+}
+
 QPointF GraphView::position(int v) const{
     double cx = width() / 2.0;
     double cy = height() / 2.0;
     double radius_x = width() / 2.0 - 50.0 - name_width;
     double radius_y = height() / 2.0 - 50.0;
+    if (show_icons()){
+        cy = height() / 2.0 - 9.0;
+        radius_x = width() / 2.0 - 12.0 - std::max(ICON_GAP, name_width / 2.0);
+        radius_y = height() / 2.0 - 45.0;
+    }
     double angle = 2.0 * M_PI * v / vertex_count - M_PI / 2.0;
     return QPointF(cx + radius_x * std::cos(angle), cy + radius_y * std::sin(angle));
 }
@@ -240,19 +421,29 @@ QColor GraphView::vertex_color(int v) const{
 }
 
 void GraphView::draw_name(QPainter& p, int v) const{
-    if (v >= (int)names.size() || names[v].isEmpty()){
+    QString text = label_text(v);
+    if (text.isEmpty()){
         return;
     }
     QPointF c = position(v);
+    if (show_icons()){
+        double label = label_width(v);
+        double left = std::max(2.0, std::min(c.x() - label / 2.0, width() - label - 2.0));
+        QRectF place(left, c.y() + LABEL_TOP, label, LABEL_BOTTOM - LABEL_TOP - 2.0);
+        p.fillRect(place, palette().base());
+        p.setPen(palette().text().color());
+        p.drawText(place, Qt::AlignCenter, text);
+        return;
+    }
     double dx = c.x() - width() / 2.0;
     double dy = c.y() - height() / 2.0;
-    double gap = VERTEX_RADIUS + 6.0;
+    double gap = SMALL_RADIUS + 6.0;
     for (const Edge& r : edges){
         if (r.from == v && r.to == v){
-            gap = VERTEX_RADIUS + 36.0;
+            gap = SMALL_RADIUS + 36.0;
         }
     }
-    double text_width = p.fontMetrics().horizontalAdvance(names[v]) + 4.0;
+    double text_width = p.fontMetrics().horizontalAdvance(text) + 4.0;
     double text_height = p.fontMetrics().height();
     QRectF box(c.x() - text_width / 2.0, c.y() - text_height / 2.0, text_width, text_height);
     if (std::abs(dx) < std::abs(dy) * 0.3){
@@ -265,8 +456,20 @@ void GraphView::draw_name(QPainter& p, int v) const{
         box.moveLeft(c.x() + gap);
     }
     box.moveLeft(std::max(2.0, std::min(box.left(), width() - text_width - 2.0)));
+    box.moveTop(std::max(2.0, std::min(box.top(), height() - text_height - 2.0)));
     p.setPen(palette().text().color());
-    p.drawText(box, Qt::AlignCenter, names[v]);
+    p.drawText(box, Qt::AlignCenter, text);
+}
+
+QString GraphView::label_text(int v) const{
+    QString name = v < (int)names.size() ? names[v] : QString();
+    if (!show_icons()){
+        return name;
+    }
+    if (name.isEmpty()){
+        return QString::number(v);
+    }
+    return QString::number(v) + "  " + name;
 }
 
 void GraphView::paintEvent(QPaintEvent*){
@@ -276,7 +479,7 @@ void GraphView::paintEvent(QPaintEvent*){
 
     if (vertex_count == 0){
         p.setPen(palette().text().color());
-        p.drawText(rect(), Qt::AlignCenter, "Граф пуст.\nСгенерируйте граф или создайте пустой и добавьте рёбра.");
+        p.drawText(rect(), Qt::AlignCenter, "Сеть пуста.\nДобавьте вершину слева или загрузите пример.");
         return;
     }
     if (vertex_count > MAX_DRAW_VERTICES){
@@ -288,6 +491,13 @@ void GraphView::paintEvent(QPaintEvent*){
     bool show_weights = vertex_count <= 30 && edges.size() <= 120;
     QColor edge_color = palette().text().color();
     edge_color.setAlpha(110);
+
+    struct EdgeLabel{
+        QRectF place;
+        QString text;
+        QColor color;
+    };
+    std::vector<EdgeLabel> labels;
 
     for (const Edge& r : edges){
         bool highlighted = on_path(r.from, r.to) || on_step(r.from, r.to);
@@ -303,11 +513,16 @@ void GraphView::paintEvent(QPaintEvent*){
             QPointF outward = a - QPointF(width() / 2.0, height() / 2.0);
             double out_len = std::max(1.0, std::hypot(outward.x(), outward.y()));
             QPointF out_unit = outward / out_len;
-            QPointF center = a + out_unit * (VERTEX_RADIUS + 8.0);
+            double loop_gap = SMALL_RADIUS + 8.0;
+            if (show_icons()){
+                out_unit = QPointF(0.8, -0.6);
+                loop_gap = ICON_GAP + 2.0;
+            }
+            QPointF center = a + out_unit * loop_gap;
             p.drawEllipse(center, 10.0, 10.0);
             if (show_weights){
                 p.setPen(highlighted ? highlight : palette().text().color());
-                p.drawText(center + out_unit * 18.0 - QPointF(4, -4), QString::number(r.weight));
+                p.drawText(center + out_unit * 18.0 - QPointF(4, -4), QString::number(r.weight) + " мс");
             }
             continue;
         }
@@ -318,8 +533,11 @@ void GraphView::paintEvent(QPaintEvent*){
             continue;
         }
         QPointF unit = d / len;
-        QPointF start = a + unit * VERTEX_RADIUS;
-        QPointF end = b - unit * VERTEX_RADIUS;
+        double start_gap = edge_gap(r.from, unit);
+        double end_gap = edge_gap(r.to, -unit);
+        double shrink = std::min(1.0, len * 0.7 / (start_gap + end_gap));
+        QPointF start = a + unit * start_gap * shrink;
+        QPointF end = b - unit * end_gap * shrink;
         bool forward = moves(r.from, r.to);
         bool backward = !directed && moves(r.to, r.from);
         double arrow_size = forward || backward ? 18.0 : 10.0;
@@ -341,8 +559,23 @@ void GraphView::paintEvent(QPaintEvent*){
             QPointF label = start + (end - start) * 0.4;
             QPointF normal(-unit.y(), unit.x());
             p.setPen(highlighted ? highlight : palette().text().color());
-            p.drawText(label + normal * 9.0 - QPointF(6, -4), QString::number(r.weight));
+            QString text = QString::number(r.weight) + " мс";
+            double text_width = p.fontMetrics().horizontalAdvance(text) + 6.0;
+            double text_height = p.fontMetrics().height();
+            QPointF middle = label;
+            double line_length = std::hypot(end.x() - start.x(), end.y() - start.y());
+            if (line_length < text_width + 40.0){
+                middle = (start + end) / 2.0 + normal * (10.0 + std::abs(normal.x()) * text_width / 2.0);
+            }
+            QRectF place(middle.x() - text_width / 2.0, middle.y() - text_height / 2.0, text_width, text_height);
+            labels.push_back({place, text, highlighted ? highlight : palette().text().color()});
         }
+    }
+
+    for (const EdgeLabel& label : labels){
+        p.fillRect(label.place, palette().base());
+        p.setPen(label.color);
+        p.drawText(label.place, Qt::AlignCenter, label.text);
     }
 
     QFont font = p.font();
@@ -352,9 +585,24 @@ void GraphView::paintEvent(QPaintEvent*){
     for (int v = 0; v < vertex_count; ++v){
         QPointF c = position(v);
         QColor fill = vertex_color(v);
+        bool active = v == current || std::find(path.begin(), path.end(), v) != path.end();
+
+        if (show_icons()){
+            QColor body = fill.isValid() ? fill : idle_color(palette());
+            if (active){
+                body = CURRENT_COLOR;
+            }
+            if (v == checked){
+                body = CHECKED_COLOR;
+            }
+            draw_device(p, devices[v], QRectF(c.x() - ICON_SIZE / 2.0, c.y() - ICON_SIZE / 2.0, ICON_SIZE, ICON_SIZE), body);
+            draw_name(p, v);
+            continue;
+        }
+
         bool colored = fill.isValid();
         QPen border(palette().text().color(), 1.0);
-        if (v == current || std::find(path.begin(), path.end(), v) != path.end()){
+        if (active){
             border = QPen(CURRENT_COLOR, 4.0);
         }
         if (v == checked){
@@ -362,19 +610,19 @@ void GraphView::paintEvent(QPaintEvent*){
         }
         p.setPen(border);
         p.setBrush(colored ? fill : palette().button().color());
-        p.drawEllipse(c, VERTEX_RADIUS, VERTEX_RADIUS);
+        p.drawEllipse(c, SMALL_RADIUS, SMALL_RADIUS);
         p.setPen(colored ? DARK_TEXT : palette().text().color());
-        p.drawText(QRectF(c.x() - VERTEX_RADIUS, c.y() - VERTEX_RADIUS, 2 * VERTEX_RADIUS, 2 * VERTEX_RADIUS), Qt::AlignCenter, QString::number(v));
+        p.drawText(QRectF(c.x() - SMALL_RADIUS, c.y() - SMALL_RADIUS, 2 * SMALL_RADIUS, 2 * SMALL_RADIUS), Qt::AlignCenter, QString::number(v));
         draw_name(p, v);
     }
 }
 
 GraphWindow::GraphWindow(QWidget* parent) : QMainWindow(parent), graph(0, false){
-    setWindowTitle("Алгоритмы на графах");
+    setWindowTitle("Компьютерная сеть");
     build_ui();
-    print("Взвешенный граф: вершины пронумерованы с 0, у каждого ребра есть вес.");
-    print("Выберите алгоритм справа и нажмите «Запустить». Исходные данные — кнопка «Показать исходные данные».");
-    generate_graph();
+    print("Компьютерная сеть: вершины — устройства, рёбра — каналы связи, вес ребра — задержка в мс.");
+    print("Готовая сеть — кнопка «Пример сети». Выберите алгоритм справа и нажмите «Запустить». Исходные данные — кнопка «Исходные данные».");
+    load_example();
 }
 
 void GraphWindow::build_ui(){
@@ -425,6 +673,12 @@ QWidget* GraphWindow::build_graph_panel(){
     graph_info->setWordWrap(true);
     layout->addWidget(graph_info);
 
+    auto* example_button = new QPushButton("Пример сети");
+    connect(example_button, &QPushButton::clicked, this, [this]{
+        load_example();
+    });
+    layout->addWidget(example_button);
+
     directed_box = new QCheckBox("Ориентированный граф");
     layout->addWidget(directed_box);
 
@@ -444,7 +698,7 @@ QWidget* GraphWindow::build_graph_panel(){
     gen_max_weight = new QSpinBox;
     gen_max_weight->setRange(1, 100000);
     gen_max_weight->setValue(20);
-    gen_form->addRow("Макс. вес:", gen_max_weight);
+    gen_form->addRow("Макс. задержка:", gen_max_weight);
 
     gen_seed = new QSpinBox;
     gen_seed->setRange(0, 1000000);
@@ -464,13 +718,27 @@ QWidget* GraphWindow::build_graph_panel(){
     new_vertices = new QSpinBox;
     new_vertices->setRange(0, 1000);
     new_vertices->setValue(6);
-    manual_form->addRow("Вершин:", new_vertices);
-
-    auto* empty_button = new QPushButton("Новый пустой граф");
+    auto* empty_button = new QPushButton("Новый граф");
     connect(empty_button, &QPushButton::clicked, this, [this]{
         new_empty_graph();
     });
-    manual_form->addRow(empty_button);
+    auto* empty_line = new QWidget;
+    auto* empty_row = new QHBoxLayout(empty_line);
+    empty_row->setContentsMargins(0, 0, 0, 0);
+    empty_row->addWidget(new_vertices);
+    empty_row->addWidget(empty_button, 1);
+    empty_line->setFixedHeight(empty_button->sizeHint().height() + 4);
+    manual_form->addRow("Вершин:", empty_line);
+
+    new_device = new QComboBox;
+    fill_devices(new_device);
+    manual_form->addRow("Устройство:", new_device);
+
+    auto* device_button = new QPushButton("Добавить вершину");
+    connect(device_button, &QPushButton::clicked, this, [this]{
+        add_device((Device)new_device->currentIndex());
+    });
+    manual_form->addRow(device_button);
 
     edge_from = new QSpinBox;
     manual_form->addRow("Из вершины:", edge_from);
@@ -481,7 +749,7 @@ QWidget* GraphWindow::build_graph_panel(){
     edge_weight = new QSpinBox;
     edge_weight->setRange(-1000, 100000);
     edge_weight->setValue(5);
-    manual_form->addRow("Вес:", edge_weight);
+    manual_form->addRow("Задержка, мс:", edge_weight);
 
     auto* add_button = new QPushButton("Добавить ребро");
     connect(add_button, &QPushButton::clicked, this, [this]{
@@ -496,17 +764,20 @@ QWidget* GraphWindow::build_graph_panel(){
     manual_form->addRow(remove_button);
     layout->addWidget(manual_group);
 
-    auto* show_button = new QPushButton("Показать исходные данные");
+    auto* show_button = new QPushButton("Исходные данные");
     connect(show_button, &QPushButton::clicked, this, [this]{
         show_graph();
     });
-    layout->addWidget(show_button);
+
+    auto* output_row = new QHBoxLayout;
+    output_row->addWidget(show_button);
 
     auto* clear_button = new QPushButton("Очистить вывод");
     connect(clear_button, &QPushButton::clicked, this, [this]{
         output->clear();
     });
-    layout->addWidget(clear_button);
+    output_row->addWidget(clear_button);
+    layout->addLayout(output_row);
 
     layout->addStretch(1);
     return panel;
@@ -544,7 +815,7 @@ QWidget* GraphWindow::build_algorithm_panel(){
     });
     algo_form->addRow(steps_button);
 
-    time_label = new QLabel("Время: —");
+    time_label = new QLabel("Время работы алгоритма: —");
     algo_form->addRow(time_label);
     layout->addWidget(algo_group);
 
@@ -583,27 +854,29 @@ QWidget* GraphWindow::build_algorithm_panel(){
     compare_form->addRow(plot_button);
     layout->addWidget(compare_group);
 
-    auto* name_group = new QGroupBox("Данные вершины");
+    auto* name_group = new QGroupBox("Устройство");
     auto* name_form = new QFormLayout(name_group);
 
     name_vertex = new QSpinBox;
     connect(name_vertex, &QSpinBox::valueChanged, this, [this](int v){
-        if (v < (int)names.size()){
-            name_text->setText(names[v]);
-        }
+        show_device(v);
     });
     name_form->addRow("Вершина:", name_vertex);
+
+    device_type = new QComboBox;
+    fill_devices(device_type);
+    name_form->addRow("Тип:", device_type);
 
     name_text = new QLineEdit;
     name_text->setMaxLength(MAX_NAME_LENGTH);
     connect(name_text, &QLineEdit::returnPressed, this, [this]{
-        set_name();
+        save_device();
     });
-    name_form->addRow("Данные:", name_text);
+    name_form->addRow("Название:", name_text);
 
     auto* name_button = new QPushButton("Записать");
     connect(name_button, &QPushButton::clicked, this, [this]{
-        set_name();
+        save_device();
     });
     name_form->addRow(name_button);
     layout->addWidget(name_group);
@@ -695,7 +968,13 @@ void GraphWindow::generate_graph(){
     directed = directed_box->isChecked();
     edges = connected_graph(vertex_count, gen_extra->value(), gen_max_weight->value(), gen_seed->value());
     names.assign(vertex_count, QString());
+    devices.clear();
+    std::mt19937 rng(gen_seed->value());
+    for (int v = 0; v < vertex_count; ++v){
+        devices.push_back((Device)(rng() % DEVICE_COUNT));
+    }
     rebuild();
+    target->setValue(vertex_count - 1);
     print("Сгенерирован граф: " + QString::number(vertex_count) + " вершин, " + QString::number(edges.size()) + " рёбер, seed " + QString::number(gen_seed->value()) + ".");
 }
 
@@ -704,8 +983,34 @@ void GraphWindow::new_empty_graph(){
     directed = directed_box->isChecked();
     edges.clear();
     names.assign(vertex_count, QString());
+    devices.assign(vertex_count, Device::Computer);
     rebuild();
+    target->setValue(vertex_count - 1);
     print("Создан пустой граф на " + QString::number(vertex_count) + " вершин. Добавьте рёбра.");
+}
+
+void GraphWindow::load_example(){
+    vertex_count = 8;
+    directed = false;
+    directed_box->setChecked(false);
+    names = {"Ноутбук", "Роутер", "Коммутатор", "Сервер", "Принтер", "Телефон", "Камера", "Компьютер охраны"};
+    devices = {
+        Device::Laptop, Device::Router, Device::Switch, Device::Server,
+        Device::Printer, Device::Phone, Device::Camera, Device::Computer
+    };
+    edges = {
+        {0, 1, 5},
+        {5, 1, 8},
+        {1, 2, 2},
+        {2, 3, 1},
+        {1, 3, 10},
+        {2, 4, 3},
+        {6, 7, 4}
+    };
+    rebuild();
+    source->setValue(0);
+    target->setValue(3);
+    print("Загружен пример сети: " + QString::number(vertex_count) + " устройств, " + QString::number(edges.size()) + " каналов.");
 }
 
 void GraphWindow::add_edge(){
@@ -717,9 +1022,9 @@ void GraphWindow::add_edge(){
     edges.push_back(r);
     rebuild();
     QString arrow = directed ? " → " : " — ";
-    print("Добавлено ребро " + vertex_text(r.from) + arrow + vertex_text(r.to) + ", вес " + QString::number(r.weight) + ".");
+    print("Добавлено ребро " + vertex_text(r.from) + arrow + vertex_text(r.to) + ", задержка " + QString::number(r.weight) + " мс.");
     if (r.weight < 0){
-        print("Внимание: отрицательный вес. Дейкстра на таком графе выдаст ошибку.");
+        print("Внимание: отрицательная задержка. Дейкстра на таком графе выдаст ошибку.");
     }
 }
 
@@ -733,22 +1038,58 @@ void GraphWindow::remove_last_edge(){
     print("Последнее ребро удалено.");
 }
 
-void GraphWindow::set_name(){
+void GraphWindow::fill_devices(QComboBox* box) const{
+    box->setIconSize(QSize(20, 20));
+    for (int i = 0; i < DEVICE_COUNT; ++i){
+        Device device = (Device)i;
+        box->addItem(device_icon(device, idle_color(palette())), device_title(device));
+    }
+}
+
+void GraphWindow::add_device(Device device){
     if (vertex_count == 0){
-        print_error("в графе нет вершин.");
+        directed = directed_box->isChecked();
+    }
+    QString title = device_title(device);
+    QString name = title;
+    int number = 2;
+    while (std::find(names.begin(), names.end(), name) != names.end()){
+        name = title + " " + QString::number(number);
+        number++;
+    }
+
+    int v = vertex_count;
+    vertex_count++;
+    names.push_back(name);
+    devices.push_back(device);
+    rebuild();
+    name_vertex->setValue(v);
+    edge_from->setValue(v);
+    print("Добавлено устройство " + vertex_text(v) + ".");
+}
+
+void GraphWindow::save_device(){
+    if (vertex_count == 0){
+        print_error("в сети нет устройств.");
         return;
     }
     int v = name_vertex->value();
     names[v] = name_text->text().trimmed();
+    devices[v] = (Device)device_type->currentIndex();
     view->set_names(names);
+    view->set_devices(devices);
     if (!steps.empty()){
         show_step(step_slider->value());
     }
-    if (v + 1 < vertex_count){
-        name_vertex->setValue(v + 1);
-        name_text->setFocus();
-        name_text->selectAll();
+}
+
+void GraphWindow::show_device(int v){
+    if (v < 0 || v >= vertex_count){
+        name_text->clear();
+        return;
     }
+    name_text->setText(names[v]);
+    device_type->setCurrentIndex((int)devices[v]);
 }
 
 QString GraphWindow::vertex_text(int v) const{
@@ -767,13 +1108,13 @@ void GraphWindow::rebuild(){
     edge_to->setRange(0, last);
     source->setRange(0, last);
     target->setRange(0, last);
-    target->setValue(last);
     name_vertex->setRange(0, last);
-    name_text->setText(vertex_count > 0 ? names[name_vertex->value()] : QString());
+    show_device(name_vertex->value());
 
     view->set_graph(vertex_count, directed, edges);
     view->set_names(names);
-    time_label->setText("Время: —");
+    view->set_devices(devices);
+    time_label->setText("Время работы алгоритма: —");
 
     QString kind = directed ? "ориентированный" : "неориентированный";
     graph_info->setText("Граф: " + QString::number(vertex_count) + " вершин, " + QString::number(graph.EdgeCount()) + " рёбер, " + kind);
@@ -806,10 +1147,10 @@ void GraphWindow::run_components(){
     }, 1);
     int count = CountComponents(comp);
 
-    time_label->setText("Время: " + ms_text(ms));
+    time_label->setText("Время работы алгоритма: " + ms_text(ms));
     print("");
     print("--- Компоненты связности ---");
-    print("Компонент: " + QString::number(count) + ", время: " + ms_text(ms));
+    print("Частей сети: " + QString::number(count) + ", время работы алгоритма: " + ms_text(ms));
 
     std::vector<std::vector<int>> groups(count);
     std::vector<int> colors;
@@ -819,7 +1160,7 @@ void GraphWindow::run_components(){
     }
     int lines = 0;
     for (int c = 0; c < count && lines < MAX_PRINT_LINES; ++c){
-        QString line = "Компонента " + QString::number(c) + " (" + QString::number(groups[c].size()) + " вершин):";
+        QString line = "Часть сети " + QString::number(c) + " (устройств: " + QString::number(groups[c].size()) + "):";
         for (size_t i = 0; i < groups[c].size() && i < 40; ++i){
             line += " " + vertex_text(groups[c][i]);
         }
@@ -830,7 +1171,7 @@ void GraphWindow::run_components(){
         lines++;
     }
     if (count > MAX_PRINT_LINES){
-        print("... ещё " + QString::number(count - MAX_PRINT_LINES) + " компонент");
+        print("... ещё " + QString::number(count - MAX_PRINT_LINES) + " частей");
     }
     view->set_components(colors);
 }
@@ -853,10 +1194,10 @@ void GraphWindow::run_dijkstra(bool with_heap){
     }, 1);
 
     QString name = with_heap ? "Дейкстра с кучей" : "Дейкстра простая";
-    time_label->setText("Время: " + ms_text(ms));
+    time_label->setText("Время работы алгоритма: " + ms_text(ms));
     print("");
     print("--- " + name + " от вершины " + vertex_text(s) + " ---");
-    print("Время: " + ms_text(ms));
+    print("Время работы алгоритма: " + ms_text(ms));
 
     int reachable = 0;
     for (int v = 0; v < vertex_count; ++v){
@@ -877,11 +1218,11 @@ void GraphWindow::run_dijkstra(bool with_heap){
         return;
     }
     std::vector<int> path = restore_path(dist, s, t);
-    QString line = "Кратчайший путь:";
+    QString line = "Самый быстрый маршрут:";
     for (size_t i = 0; i < path.size(); ++i){
         line += (i == 0 ? " " : " → ") + vertex_text(path[i]);
     }
-    line += ", длина " + QString::number(dist.Get(t));
+    line += ", " + QString::number(dist.Get(t)) + " мс";
     print(line);
     view->set_path(path);
 }
@@ -1199,7 +1540,7 @@ void GraphWindow::fill_table(const Step& step){
     int row = has_names ? 1 : 0;
     step_table->setRowCount(row + 2);
     if (has_names){
-        set_row(0, "данные", names);
+        set_row(0, "устройство", names);
     }
 
     std::vector<QString> values;
@@ -1397,7 +1738,7 @@ void GraphWindow::show_graph(){
 
     QString arrow = directed ? " → " : " — ";
     for (size_t i = 0; i < edges.size() && (int)i < MAX_PRINT_LINES; ++i){
-        print("  " + vertex_text(edges[i].from) + arrow + vertex_text(edges[i].to) + "  вес " + QString::number(edges[i].weight));
+        print("  " + vertex_text(edges[i].from) + arrow + vertex_text(edges[i].to) + "  задержка " + QString::number(edges[i].weight) + " мс");
     }
     if ((int)edges.size() > MAX_PRINT_LINES){
         print("  ... ещё " + QString::number(edges.size() - MAX_PRINT_LINES) + " рёбер");

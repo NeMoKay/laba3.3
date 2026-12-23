@@ -35,6 +35,17 @@ struct Step{
     std::vector<int> extra_dist;
 };
 
+enum class Device{
+    Computer,
+    Laptop,
+    Server,
+    Router,
+    Switch,
+    Phone,
+    Printer,
+    Camera
+};
+
 enum class VertexState{
     None,
     Waiting,
@@ -49,6 +60,7 @@ public:
     void set_components(const std::vector<int>& component);
     void set_path(const std::vector<int>& path);
     void set_names(const std::vector<QString>& names);
+    void set_devices(const std::vector<Device>& devices);
     void set_step(const std::vector<VertexState>& states, int current, int checked, bool relax);
     void clear_result();
 
@@ -62,12 +74,16 @@ private:
     std::vector<int> component;
     std::vector<int> path;
     std::vector<QString> names;
+    std::vector<Device> devices;
     double name_width = 0;
     std::vector<VertexState> states;
     int current = -1;
     int checked = -1;
     bool relax = false;
 
+    bool show_icons() const;
+    double label_width(int v) const;
+    double edge_gap(int v, const QPointF& direction) const;
     QPointF position(int v) const;
     bool on_path(int from, int to) const;
     bool on_step(int from, int to) const;
@@ -75,6 +91,7 @@ private:
     void draw_arrow(QPainter& p, const QPointF& tip, const QPointF& direction, double size) const;
     QColor vertex_color(int v) const;
     void draw_name(QPainter& p, int v) const;
+    QString label_text(int v) const;
 };
 
 class GraphWindow : public QMainWindow{
@@ -86,6 +103,7 @@ private:
     bool directed = false;
     std::vector<Edge> edges;
     std::vector<QString> names;
+    std::vector<Device> devices;
     CSRGraph<int> graph;
 
     std::vector<Step> steps;
@@ -113,6 +131,8 @@ private:
 
     QSpinBox* name_vertex = nullptr;
     QLineEdit* name_text = nullptr;
+    QComboBox* device_type = nullptr;
+    QComboBox* new_device = nullptr;
 
     QWidget* step_panel = nullptr;
     QSlider* step_slider = nullptr;
@@ -133,10 +153,14 @@ private:
 
     void generate_graph();
     void new_empty_graph();
+    void load_example();
     void add_edge();
     void remove_last_edge();
     void rebuild();
-    void set_name();
+    void fill_devices(QComboBox* box) const;
+    void add_device(Device device);
+    void save_device();
+    void show_device(int v);
     QString vertex_text(int v) const;
 
     void run_algorithm();
